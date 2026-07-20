@@ -41,6 +41,35 @@ function getProvider() {
   return (window as Window & { ethereum?: unknown }).ethereum;
 }
 
+async function ensureBradburyNetwork(switchChainAsync: (args: { chainId: number }) => Promise<unknown>) {
+  try {
+    await switchChainAsync({ chainId: 4221 });
+    return;
+  } catch (switchError) {
+    const provider = getProvider() as { request?: (args: { method: string; params?: unknown[] }) => Promise<unknown> } | undefined;
+    if (!provider?.request) throw switchError;
+
+    try {
+      await provider.request({
+        method: "wallet_switchEthereumChain",
+        params: [{ chainId: "0x107d" }],
+      });
+    } catch (walletError: any) {
+      if (walletError?.code !== 4902) throw walletError;
+      await provider.request({
+        method: "wallet_addEthereumChain",
+        params: [{
+          chainId: "0x107d",
+          chainName: "GenLayer Bradbury Testnet",
+          nativeCurrency: { name: "GEN Token", symbol: "GEN", decimals: 18 },
+          rpcUrls: ["https://rpc-bradbury.genlayer.com"],
+          blockExplorerUrls: ["https://explorer-bradbury.genlayer.com"],
+        }],
+      });
+    }
+  }
+}
+
 export default function Home() {
   const { address, isConnected } = useAccount();
   const chainId = useChainId();
@@ -98,7 +127,7 @@ export default function Home() {
     if (!getProvider()) return setError("A browser wallet provider is required.");
     setSubmitting(true); setError(null); setTxHash(null); setTxStatus("SUBMITTING"); setTxResult("-");
     try {
-      if (chainId !== 4221) await switchChainAsync({ chainId: 4221 });
+      if (chainId !== 4221) await ensureBradburyNetwork(switchChainAsync);
       const client = createClient({ chain: testnetBradbury, account: address, provider: getProvider() });
       const hash = await client.writeContract({
         address: CONTRACT_ADDRESS, functionName: "verify_claim", args: [url.trim(), claim.trim()], value: 0n,

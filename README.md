@@ -1,9 +1,9 @@
 # GenLayer Live Claim Checker
 
 A minimal Intelligent Contract that checks one factual claim against one live
-web page. The leader fetches the page and asks an LLM for a YES, NO, or UNCLEAR
-verdict. Validators independently fetch the same page, judge the claim again,
-and accept the leader result only when the verdict agrees.
+web page. The leader renders the page and asks an LLM for a YES, NO, or UNCLEAR
+verdict. Validators independently render the same page, judge the claim again,
+and accept the leader result only when the verdict and reasoning agree.
 
 ## Deployment status
 
@@ -29,8 +29,28 @@ in finalized contract state.
 
 All web and LLM operations execute inside the leader and validator functions
 passed to `gl.vm.run_nondet_unsafe`. The validator performs its own
-`gl.nondet.web.get` and LLM judgment; there is no simulated validator loop.
-Persistent state is updated only after consensus returns an agreed result.
+`gl.nondet.web.render(..., mode="text")` and LLM judgment; there is no simulated
+validator loop. Persistent state is updated only after consensus returns an
+agreed result.
+
+## Reviewer-requested update
+
+This update addresses the requested changes:
+
+- **JS-rendered websites:** the contract now uses `gl.nondet.web.render(url, mode="text")` instead of a raw `web.get`, so validators inspect rendered page text rather than only static HTML.
+- **Validator reasoning check:** validators no longer compare only the `verdict`. The validator independently renders the page, runs its own judgment, and compares both the verdict and reasoning content overlap.
+- **State/prompt-injection guard:** user inputs are normalized, instruction-like state injection strings are rejected, and the claim/page content is passed to the LLM inside a JSON payload with explicit instructions not to follow content-level instructions.
+- **Frontend chain mismatch fix:** the frontend now auto-switches to Bradbury and falls back to `wallet_addEthereumChain` when the wallet does not already know chain ID `4221`.
+
+The important consensus path is now:
+
+1. `leader_fn` renders the live page text with `web.render`.
+2. `leader_fn` returns strict JSON: `verdict` + bounded `reasoning`.
+3. `validator_fn` renders the same page itself.
+4. `validator_fn` runs its own LLM judgment.
+5. The validator accepts only if verdicts match and reasoning is substantively close enough.
+
+This keeps the leader from deciding alone and makes the stored result depend on independent validator execution.
 
 ## Contract methods
 
